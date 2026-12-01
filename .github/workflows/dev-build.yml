@@ -1,0 +1,266 @@
+name: Dev Build
+
+# Manually triggered build where the version (and optionally the source
+# branches) are chosen at run time. Uses createDevBuild.bat, which is
+# createBuild.bat with the version taken from BUILD_VERSION instead of
+# ENT_B1_Cockpit\version.json.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Build version (semver), e.g. 1.4.0 or 1.4.0-dev.2"
+        required: true
+        type: string
+      cockpit_ref:
+        description: "ENT_B1_Cockpit branch / tag / commit"
+        required: false
+        default: main
+        type: string
+      scripts_ref:
+        description: "ENT_B1_Scripts branch / tag / commit"
+        required: false
+        default: main
+        type: string
+      custom_nodes_ref:
+        description: "ENT_RED_CustomNodes branch / tag / commit"
+        required: false
+        default: main
+        type: string
+      create_release:
+        description: "Publish a GitHub pre-release (otherwise only a workflow artifact)"
+        required: false
+        default: true
+        type: boolean
+
+run-name: Dev Build ${{ inputs.version }} (cockpit:${{ inputs.cockpit_ref }})
+
+env:
+  PROJECT: ENT_B1_Cockpit
+  # Picked up by createDevBuild.bat as the build version.
+  BUILD_VERSION: ${{ inputs.version }}
+  COCKPIT_REF: ${{ inputs.cockpit_ref }}
+  SCRIPTS_REF: ${{ inputs.scripts_ref }}
+  CUSTOM_NODES_REF: ${{ inputs.custom_nodes_ref }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write   # create tags and releases
+
+    steps:
+      # ---------------------------------------------------------------
+      # 0. Validate version input (fail fast, before any checkout)
+      #    Must be semver: npm rejects anything else in package.json.
+      # ---------------------------------------------------------------
+      - name: Validate Version Input
+        shell: pwsh
+        run: |
+          if ($env:BUILD_VERSION -cnotmatch '\A\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?\z') {
+            Write-Error "Invalid version '$env:BUILD_VERSION'. Expected MAJOR.MINOR.PATCH[-prerelease], e.g. 1.4.0 or 1.4.0-dev.2"
+            exit 1
+          }
+          Write-Host "Build version: $env:BUILD_VERSION"
+
+      # ---------------------------------------------------------------
+      # 1-4. Checkout build repo + source repos at the requested refs
+      # ---------------------------------------------------------------
+      - name: Checkout Build Repository
+        uses: actions/checkout@v4
+        with:
+          path: BuildRepository
+
+      - name: Checkout ENT_B1_Cockpit
+        uses: actions/checkout@v4
+        with:
+          repository: entitecdev3/ENT_B1_Cockpit
+          ref: ${{ inputs.cockpit_ref }}
+          path: ENT_B1_Cockpit
+          token: ${{ secrets.PAT_TOKEN }}
+
+      - name: Checkout ENT_B1_Scripts
+        uses: actions/checkout@v4
+        with:
+          repository: entitecdev3/ENT_B1_Scripts
+          ref: ${{ inputs.scripts_ref }}
+          path: ENT_B1_Scripts
+          token: ${{ secrets.PAT_TOKEN }}
+
+      - name: Checkout ENT_RED_CustomNodes
+        uses: actions/checkout@v4
+        with:
+          repository: entitecdev3/ENT_RED_CustomNodes
+          ref: ${{ inputs.custom_nodes_ref }}
+          path: ENT_RED_CustomNodes
+          token: ${{ secrets.PAT_TOKEN }}
+
+      # ---------------------------------------------------------------
+      # 5. Setup Node.js
+      # ---------------------------------------------------------------
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.22.1"
+
+      # ---------------------------------------------------------------
+      # 6. Create Config File (same as create-build.yml)
+      # ---------------------------------------------------------------
+      - name: Override Config Paths for CI
+        shell: pwsh
+        run: |
+          $ws = $env:GITHUB_WORKSPACE
+          $buildRepo = "$ws\BuildRepository"
+
+          $content = @"
+          PROJECT=$env:PROJECT
+          UI5_PATH=$ws\ENT_B1_Cockpit
+          API_PATH=$ws
+          SCRIPT_PATH=$ws\ENT_B1_Scripts
+          CUSTOM_NODE_PATH=$ws\ENT_RED_CustomNodes
+          UI_BUILD_PATH=$buildRepo\Utils
+          Build_Dir=B1Cockpit_Build
+          COPY_DEST_PATH=
+          "@
+
+          [System.IO.File]::WriteAllText(
+              "$buildRepo\Electron_build_Scripts\0_0_Config.env",
+              $content.Trim(),
+              [System.Text.Encoding]::ASCII
+          )
+
+          Write-Host "Generated Config:"
+          Get-Content "$buildRepo\Electron_build_Scripts\0_0_Config.env"
+
+      # ---------------------------------------------------------------
+      # 7. Validate Required Files
+      #    (version.json is not required: the version comes from input)
+      # ---------------------------------------------------------------
+      - name: Validate Required Files
+        shell: pwsh
+        run: |
+          $required = @(
+            "$env:GITHUB_WORKSPACE\ENT_B1_Cockpit\flow.json",
+            "$env:GITHUB_WORKSPACE\ENT_B1_Cockpit\webapp"
+          )
+          $missing = $false
+          foreach ($file in $required) {
+            if (Test-Path $file) { Write-Host "[OK] $file" }
+            else { Write-Host "[MISSING] $file"; $missing = $true }
+          }
+          if ($missing) { exit 1 }
+
+      # ---------------------------------------------------------------
+      # 8. Run Dev Build (version from BUILD_VERSION env)
+      # ---------------------------------------------------------------
+      - name: Run createDevBuild.bat
+        shell: cmd
+        run: |
+          call BuildRepository\Electron_build_Scripts\createDevBuild.bat
+
+      # ---------------------------------------------------------------
+      # 9. Verify installer checksum (generated by createDevBuild.bat)
+      # ---------------------------------------------------------------
+      - name: Verify Installer Checksum
+        shell: pwsh
+        run: |
+          $dir = "$env:GITHUB_WORKSPACE\BuildRepository\Electron_build_Scripts"
+          $sum = "$dir\$env:PROJECT-Installer-$env:BUILD_VERSION.exe.sha256"
+          if (-not (Test-Path $sum)) { Write-Error "Installer checksum file not found: $sum"; exit 1 }
+          & "$dir\utils\Verify-Checksums.ps1" -ManifestPath $sum
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          "SHA-256: ``$(Get-Content $sum)``" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+
+      # ---------------------------------------------------------------
+      # 10. Prepare Release
+      #     Tag format: dev-v<version>-build.<run number>
+      #     e.g. dev-v1.4.0-dev.2-build.12 (never collides with the
+      #     v<version>-build.<n> tags of create-build.yml)
+      # ---------------------------------------------------------------
+      - name: Prepare Release
+        id: release_info
+        shell: pwsh
+        run: |
+          $ws       = $env:GITHUB_WORKSPACE
+          $version  = $env:BUILD_VERSION
+          $build    = "${{ github.run_number }}"
+          $tag      = "dev-v$version-build.$build"
+          $dir      = "$ws\BuildRepository\Electron_build_Scripts"
+          $exe      = "$env:PROJECT-Installer-$version.exe"
+          $sha256   = ((Get-Content "$dir\$exe.sha256" -TotalCount 1) -split '\s+')[0]
+          $commit   = "${{ github.sha }}"
+          $shortSha = $commit.Substring(0, 7)
+          $date     = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm') + ' UTC'
+
+          function Get-Head([string]$repo) { (git -C "$ws\$repo" rev-parse --short HEAD).Trim() }
+          $cockpitSha = Get-Head 'ENT_B1_Cockpit'
+          $scriptsSha = Get-Head 'ENT_B1_Scripts'
+          $nodesSha   = Get-Head 'ENT_RED_CustomNodes'
+
+          $notes = @"
+          ## $env:PROJECT $version - DEV build $build
+
+          > Development build - not for production use.
+
+          | | |
+          |---|---|
+          | **Version** | $version |
+          | **Build** | #$build (dev) |
+          | **Built** | $date |
+          | **Build repo commit** | [$shortSha](${{ github.server_url }}/${{ github.repository }}/commit/$commit) |
+          | **ENT_B1_Cockpit** | ``$env:COCKPIT_REF`` @ ``$cockpitSha`` |
+          | **ENT_B1_Scripts** | ``$env:SCRIPTS_REF`` @ ``$scriptsSha`` |
+          | **ENT_RED_CustomNodes** | ``$env:CUSTOM_NODES_REF`` @ ``$nodesSha`` |
+          | **Workflow run** | [#$build](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) |
+
+          ### Installer SHA-256
+          ``````
+          $sha256  $exe
+          ``````
+
+          Verify the download before installing:
+          ``````powershell
+          Get-FileHash .\$exe -Algorithm SHA256
+          ``````
+          The hash must match the value above (also in ``$exe.sha256``).
+          ``Install.bat`` additionally verifies every extracted file automatically.
+          "@
+          [System.IO.File]::WriteAllText("$env:RUNNER_TEMP\release-notes.md", $notes)
+          $notes | Out-File -Append $env:GITHUB_STEP_SUMMARY
+
+          [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "version=$version`ntag=$tag`nexe=$exe`n")
+          Write-Host "Release tag: $tag"
+
+      # ---------------------------------------------------------------
+      # 11. Upload Installer
+      # ---------------------------------------------------------------
+      - name: Upload Installer Artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ElectronDevInstaller-${{ steps.release_info.outputs.tag }}
+          path: |
+            BuildRepository\Electron_build_Scripts\${{ steps.release_info.outputs.exe }}
+            BuildRepository\Electron_build_Scripts\${{ steps.release_info.outputs.exe }}.sha256
+            BuildRepository\Electron_build_Scripts\${{ env.PROJECT }}-Installer-${{ steps.release_info.outputs.version }}.json
+          if-no-files-found: error
+
+      # ---------------------------------------------------------------
+      # 12. Create GitHub Pre-release (optional, never marked "latest")
+      # ---------------------------------------------------------------
+      - name: Create Pre-release
+        if: success() && inputs.create_release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release_info.outputs.tag }}
+          name: ${{ env.PROJECT }} ${{ steps.release_info.outputs.version }} (dev build ${{ github.run_number }})
+          target_commitish: ${{ github.sha }}
+          body_path: ${{ runner.temp }}/release-notes.md
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            BuildRepository/Electron_build_Scripts/${{ steps.release_info.outputs.exe }}
+            BuildRepository/Electron_build_Scripts/${{ steps.release_info.outputs.exe }}.sha256
+            BuildRepository/Electron_build_Scripts/${{ env.PROJECT }}-Installer-${{ steps.release_info.outputs.version }}.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
