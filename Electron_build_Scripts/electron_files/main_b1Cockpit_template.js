@@ -11,6 +11,20 @@ const v8 = require("v8"); // !
 // const dotenv = require('dotenv');
 
 
+//! Single instance lock: if this app is already running, exit before touching the port.
+const gotSingleInstanceLock = electronApp.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+    console.error(`Another instance of ${electronApp.getName()} is already running. Exiting (PID ${process.pid}).`);
+    process.exit(0);
+}
+electronApp.on('second-instance', () => {
+    console.log('A second instance was started; focusing the existing window instead.');
+    if (mainWindow) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.focus();
+    }
+});
+
 
 //! HEAP Configuration
 const heap = v8.getHeapStatistics();
@@ -205,9 +219,9 @@ if (httpsEnabled) {
         tcpServer.on('error', (err) => {
             console.error('TCP Server error:', err.message);
 
-            if (httpsEnabled && err.code === 'EADDRINUSE') {
+            if (err.code === 'EADDRINUSE' || err.code === 'EACCES') {
                 console.error(
-                    `HTTPS TCP port ${PORT} is already in use. Exiting application.`
+                    `HTTPS TCP port ${PORT} is ${err.code === 'EADDRINUSE' ? 'already in use' : 'not accessible (reserved/blocked)'}. Exiting application (PID ${process.pid}).`
                 );
 
                 process.exit(1);
@@ -221,6 +235,19 @@ if (httpsEnabled) {
     }
 } else {
     server = http.createServer(app);
+
+    // Without this handler a listen failure becomes an uncaught exception
+    // (an invisible error dialog when running as a Windows service).
+    server.on('error', (err) => {
+        console.error('HTTP Server error:', err.message);
+
+        if (err.code === 'EADDRINUSE' || err.code === 'EACCES') {
+            console.error(
+                `HTTP port ${PORT} is ${err.code === 'EADDRINUSE' ? 'already in use' : 'not accessible (reserved/blocked)'}. Exiting application (PID ${process.pid}).`
+            );
+            process.exit(1);
+        }
+    });
 }
 // const uiPath = path.join(__dirname, "UI", "dist");
 const uiPath = path.join(scriptFilePath, "projects", "ENT_B1_Cockpit", "webapp");
