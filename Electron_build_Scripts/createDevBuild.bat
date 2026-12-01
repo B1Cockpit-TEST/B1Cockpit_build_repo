@@ -10,7 +10,9 @@ REM   Version source (first one found wins):
 REM     1. first argument           e.g. createDevBuild.bat 1.4.0-dev.2
 REM     2. BUILD_VERSION env var    (set by the dev-build GitHub workflow)
 REM     3. version.json in UI5_PATH (same behaviour as createBuild.bat)
-REM   The version must be semver: MAJOR.MINOR.PATCH[-prerelease]
+REM   Format: MAJOR.MINOR.PATCH[.BUILD][-prerelease]
+REM     e.g. 1.4.0 / 1.4.0-dev.2 / 2026.12.01.0623 (a "v" or project-name
+REM     prefix is dropped). See utils\Resolve-BuildVersion.ps1.
 REM ===================================================================
 set "VERSION_ARG=%~1"
 
@@ -50,35 +52,43 @@ echo.
 REM ===================================================================
 REM RESOLVE BUILD VERSION (argument > BUILD_VERSION > version.json)
 REM ===================================================================
-set "VERSION="
+REM BUILD_VERSION_RAW is read by Resolve-BuildVersion.ps1 from the environment,
+REM so the raw (possibly messy) input never lands on a cmd command line.
+set "BUILD_VERSION_RAW="
 set "VERSION_SOURCE="
-if not "%VERSION_ARG%"=="" (
-    set "VERSION=%VERSION_ARG%"
+if defined VERSION_ARG (
+    set "BUILD_VERSION_RAW=%VERSION_ARG%"
     set "VERSION_SOURCE=command-line argument"
-) else if not "%BUILD_VERSION%"=="" (
-    set "VERSION=%BUILD_VERSION%"
+) else if defined BUILD_VERSION (
+    set "BUILD_VERSION_RAW=%BUILD_VERSION%"
     set "VERSION_SOURCE=BUILD_VERSION environment variable"
 ) else (
-    for /f "delims=" %%v in ('powershell -NoProfile -Command "(Get-Content -Raw -Path '%UI5_PATH%\version.json' | ConvertFrom-Json).version"') do set "VERSION=%%v"
+    for /f "delims=" %%v in ('powershell -NoProfile -Command "(Get-Content -Raw -Path '%UI5_PATH%\version.json' | ConvertFrom-Json).version"') do set "BUILD_VERSION_RAW=%%v"
     set "VERSION_SOURCE=%UI5_PATH%\version.json"
 )
 
-if "%VERSION%"=="" (
+if not defined BUILD_VERSION_RAW (
     echo [ERROR] No build version given and none found in version.json.
     if not defined CI pause
     exit /b 1
 )
 
-REM npm requires a valid semver in package.json; this also keeps the version
-REM safe to use in file names and cmd commands. (\A..\z instead of ^..$ because
-REM delayed expansion would strip the caret.)
-powershell -NoProfile -Command "if ('%VERSION%' -cnotmatch '\A\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?\z') { exit 1 }"
-if %errorlevel% neq 0 (
-    echo [ERROR] Invalid build version "%VERSION%". Expected MAJOR.MINOR.PATCH[-prerelease], e.g. 1.4.0 or 1.4.0-dev.2
+REM VERSION     = cleaned version (UI, version.json, installer name, release tag)
+REM PKG_VERSION = strict semver for package.json - npm rejects anything else
+REM               e.g. 2026.12.01.0623 -> 2026.12.1-623
+set "VERSION="
+set "PKG_VERSION="
+for /f "tokens=1,2" %%a in ('powershell -NoProfile -ExecutionPolicy Bypass -File "%ELECTRON_SCRIPT_PATH%utils\Resolve-BuildVersion.ps1"') do (
+    set "VERSION=%%a"
+    set "PKG_VERSION=%%b"
+)
+if not defined PKG_VERSION (
+    echo [ERROR] Invalid build version from %VERSION_SOURCE% - see message above.
     if not defined CI pause
     exit /b 1
 )
 echo [INFO] Build version: %VERSION%  (from %VERSION_SOURCE%)
+echo [INFO] npm version:   %PKG_VERSION%
 echo.
 
 REM ===================================================================
@@ -197,9 +207,9 @@ echo [INFO] Current directory: %cd%
 set "productName=%PROJECT%"
 set "appVersion=1.0.0"
 
-echo [INFO] Using build version: !VERSION!
+echo [INFO] Using build version: !VERSION!  (package.json: !PKG_VERSION!)
 
-CALL powershell -Command "((Get-Content 'package.json') -replace '@version', '!VERSION!') | Set-Content -Encoding ASCII 'package.json'"
+CALL powershell -Command "((Get-Content 'package.json') -replace '@version', '!PKG_VERSION!') | Set-Content -Encoding ASCII 'package.json'"
 
 echo [INFO] Running electron-packager for product: %productName%
 call npx electron-packager . "%productName%" --overwrite --asar --platform=win32 --arch=x64 --prune=true --out=release-builds --win32metadata.CompanyName='Entitec' --win32metadata.ProductName="%productName%" --version-string.CompanyName='Entitec' --version-string.FileDescription='B1_Cockpit' --version-string.FileVersion="!VERSION!" --version-string.ProductVersion="!VERSION!" --version-string.ProductName="%productName%"
