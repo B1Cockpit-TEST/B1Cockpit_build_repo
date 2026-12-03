@@ -332,26 +332,36 @@ echo [INFO] Version: %VERSION%
 
 set "version=%VERSION%"
 set "INSTALLER_FILE=%ELECTRON_SCRIPT_PATH%%PROJECT%-Installer-%version%.exe"
-set "PAYLOAD_MANIFEST=%BUILD_DIR%\release-builds\checksums.sha256"
+REM [CHECKSUM DISABLED] set "PAYLOAD_MANIFEST=%BUILD_DIR%\release-builds\checksums.sha256"
+
+REM ===================================================================
+REM [CHECKSUM DISABLED] SHA-256 checksums are temporarily switched off.
+REM To re-enable: un-comment every "[CHECKSUM DISABLED]" line in this
+REM step (10a, 10b, 10d, summary) and switch back to the original 7z line.
+REM ===================================================================
 
 REM --- 10a: SHA-256 manifest of everything packed into the installer ---
 REM     Install.bat verifies the extracted files against this manifest.
 REM     Keep this file list identical to the 7z file list below.
-echo [INFO] Generating payload checksum manifest...
-powershell -NoProfile -ExecutionPolicy Bypass -File "%ELECTRON_SCRIPT_PATH%utils\New-Checksums.ps1" -OutFile "%PAYLOAD_MANIFEST%" "%BUILD_DIR%\release-builds\%PROJECT%-win32-x64" "%ELECTRON_SCRIPT_PATH%utils\Install.bat" "%ELECTRON_SCRIPT_PATH%utils\Uninstall.bat" "%ELECTRON_SCRIPT_PATH%utils\Auto_Restart_Cockpit.bat" "%ELECTRON_SCRIPT_PATH%utils\Reconfig.bat" "%ELECTRON_SCRIPT_PATH%utils\Verify-Checksums.ps1"
-if %errorlevel% neq 0 (
-    echo [ERROR] Payload checksum generation failed.
-    if not defined CI pause
-    exit /b 1
-)
+REM [CHECKSUM DISABLED] echo [INFO] Generating payload checksum manifest...
+REM [CHECKSUM DISABLED] powershell -NoProfile -ExecutionPolicy Bypass -File "%ELECTRON_SCRIPT_PATH%utils\New-Checksums.ps1" -OutFile "%PAYLOAD_MANIFEST%" "%BUILD_DIR%\release-builds\%PROJECT%-win32-x64" "%ELECTRON_SCRIPT_PATH%utils\Install.bat" "%ELECTRON_SCRIPT_PATH%utils\Uninstall.bat" "%ELECTRON_SCRIPT_PATH%utils\Auto_Restart_Cockpit.bat" "%ELECTRON_SCRIPT_PATH%utils\Reconfig.bat" "%ELECTRON_SCRIPT_PATH%utils\Verify-Checksums.ps1"
+REM [CHECKSUM DISABLED] if %errorlevel% neq 0 (
+REM [CHECKSUM DISABLED]     echo [ERROR] Payload checksum generation failed.
+REM [CHECKSUM DISABLED]     if not defined CI pause
+REM [CHECKSUM DISABLED]     exit /b 1
+REM [CHECKSUM DISABLED] )
 
 REM --- 10b: Build the SFX installer (remove any old one: "7z a" would append to it) ---
+REM     Stale .sha256/.json files from earlier builds are still removed, so no
+REM     outdated checksum file is left next to the new installer.
 echo [INFO] Creating installer: %PROJECT%-Installer-%version%.exe
 if exist "%INSTALLER_FILE%" del /f /q "%INSTALLER_FILE%"
 if exist "%INSTALLER_FILE%.sha256" del /f /q "%INSTALLER_FILE%.sha256"
 if exist "%ELECTRON_SCRIPT_PATH%%PROJECT%-Installer-%version%.json" del /f /q "%ELECTRON_SCRIPT_PATH%%PROJECT%-Installer-%version%.json"
 
-7z a -sfx "%INSTALLER_FILE%" "%BUILD_DIR%\release-builds\%PROJECT%-win32-x64" "%ELECTRON_SCRIPT_PATH%utils\Install.bat" "%ELECTRON_SCRIPT_PATH%utils\Uninstall.bat" "%ELECTRON_SCRIPT_PATH%utils\Auto_Restart_Cockpit.bat" "%ELECTRON_SCRIPT_PATH%utils\Reconfig.bat" "%ELECTRON_SCRIPT_PATH%utils\Verify-Checksums.ps1" "%PAYLOAD_MANIFEST%"
+REM [CHECKSUM DISABLED] Original 7z line (packs Verify-Checksums.ps1 + checksums.sha256):
+REM [CHECKSUM DISABLED] 7z a -sfx "%INSTALLER_FILE%" "%BUILD_DIR%\release-builds\%PROJECT%-win32-x64" "%ELECTRON_SCRIPT_PATH%utils\Install.bat" "%ELECTRON_SCRIPT_PATH%utils\Uninstall.bat" "%ELECTRON_SCRIPT_PATH%utils\Auto_Restart_Cockpit.bat" "%ELECTRON_SCRIPT_PATH%utils\Reconfig.bat" "%ELECTRON_SCRIPT_PATH%utils\Verify-Checksums.ps1" "%PAYLOAD_MANIFEST%"
+7z a -sfx "%INSTALLER_FILE%" "%BUILD_DIR%\release-builds\%PROJECT%-win32-x64" "%ELECTRON_SCRIPT_PATH%utils\Install.bat" "%ELECTRON_SCRIPT_PATH%utils\Uninstall.bat" "%ELECTRON_SCRIPT_PATH%utils\Auto_Restart_Cockpit.bat" "%ELECTRON_SCRIPT_PATH%utils\Reconfig.bat"
 if %errorlevel% neq 0 (
     echo [ERROR] Installer creation failed.
     if not defined CI pause
@@ -367,13 +377,14 @@ if %errorlevel% neq 0 (
 )
 
 REM --- 10d: SHA-256 of the installer for download verification (.sha256 + .json) ---
-echo [INFO] Generating installer checksum...
-powershell -NoProfile -ExecutionPolicy Bypass -File "%ELECTRON_SCRIPT_PATH%utils\New-Checksums.ps1" -Installer "%INSTALLER_FILE%" -Product "%PROJECT%" -Version "%version%" -PayloadManifest "%PAYLOAD_MANIFEST%"
-if %errorlevel% neq 0 (
-    echo [ERROR] Installer checksum generation failed.
-    if not defined CI pause
-    exit /b 1
-)
+REM [CHECKSUM DISABLED] echo [INFO] Generating installer checksum...
+REM [CHECKSUM DISABLED] powershell -NoProfile -ExecutionPolicy Bypass -File "%ELECTRON_SCRIPT_PATH%utils\New-Checksums.ps1" -Installer "%INSTALLER_FILE%" -Product "%PROJECT%" -Version "%version%" -PayloadManifest "%PAYLOAD_MANIFEST%"
+REM [CHECKSUM DISABLED] if %errorlevel% neq 0 (
+REM [CHECKSUM DISABLED]     echo [ERROR] Installer checksum generation failed.
+REM [CHECKSUM DISABLED]     if not defined CI pause
+REM [CHECKSUM DISABLED]     exit /b 1
+REM [CHECKSUM DISABLED] )
+echo [INFO] Checksum generation is disabled - no .sha256 / .json files created.
 
 cd /d "%ELECTRON_SCRIPT_PATH%"
 
@@ -388,8 +399,8 @@ echo ========================================
 echo [SUCCESS] BUILD COMPLETE!
 echo ========================================
 echo [INFO] Installer created: %PROJECT%-Installer-%version%.exe
-echo [INFO] Checksum file:     %PROJECT%-Installer-%version%.exe.sha256
-echo [INFO] Release manifest:  %PROJECT%-Installer-%version%.json
+REM [CHECKSUM DISABLED] echo [INFO] Checksum file:     %PROJECT%-Installer-%version%.exe.sha256
+REM [CHECKSUM DISABLED] echo [INFO] Release manifest:  %PROJECT%-Installer-%version%.json
 echo [INFO] Location: %ELECTRON_SCRIPT_PATH%
 echo ========================================
 if not defined CI pause

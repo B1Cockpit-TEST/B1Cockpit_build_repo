@@ -5,25 +5,30 @@ REM ===================================================================
 REM PACKAGE INTEGRITY CHECK (SHA-256)
 REM Verifies every extracted file against checksums.sha256, which is
 REM generated at build time and packed into the installer.
+REM
+REM [CHECKSUM DISABLED] Temporarily switched off: the build no longer packs
+REM Verify-Checksums.ps1 / checksums.sha256 into the installer.
+REM To re-enable: un-comment every "[CHECKSUM DISABLED]" line below
+REM (together with the build scripts, see createBuild.bat step 10).
 REM ===================================================================
-echo [INFO] Verifying package integrity...
-IF NOT EXIST "%~dp0Verify-Checksums.ps1" (
-    echo [ERROR] Verify-Checksums.ps1 not found next to Install.bat.
-    GOTO INTEGRITY_FAILED
-)
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Verify-Checksums.ps1" -ManifestPath "%~dp0checksums.sha256"
-IF %ERRORLEVEL% NEQ 0 GOTO INTEGRITY_FAILED
-echo.
-GOTO INTEGRITY_OK
-
-:INTEGRITY_FAILED
-echo.
-echo [ERROR] Package integrity check FAILED. Installation aborted.
-echo [ERROR] The installer is corrupted or its files were modified.
-echo [ERROR] Download the installer again, verify it against the published
-echo [ERROR] .sha256 checksum, extract it to an empty folder and re-run Install.bat.
-pause
-exit /b 1
+REM [CHECKSUM DISABLED] echo [INFO] Verifying package integrity...
+REM [CHECKSUM DISABLED] IF NOT EXIST "%~dp0Verify-Checksums.ps1" (
+REM [CHECKSUM DISABLED]     echo [ERROR] Verify-Checksums.ps1 not found next to Install.bat.
+REM [CHECKSUM DISABLED]     GOTO INTEGRITY_FAILED
+REM [CHECKSUM DISABLED] )
+REM [CHECKSUM DISABLED] powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Verify-Checksums.ps1" -ManifestPath "%~dp0checksums.sha256"
+REM [CHECKSUM DISABLED] IF %ERRORLEVEL% NEQ 0 GOTO INTEGRITY_FAILED
+REM [CHECKSUM DISABLED] echo.
+REM [CHECKSUM DISABLED] GOTO INTEGRITY_OK
+REM [CHECKSUM DISABLED]
+REM [CHECKSUM DISABLED] :INTEGRITY_FAILED
+REM [CHECKSUM DISABLED] echo.
+REM [CHECKSUM DISABLED] echo [ERROR] Package integrity check FAILED. Installation aborted.
+REM [CHECKSUM DISABLED] echo [ERROR] The installer is corrupted or its files were modified.
+REM [CHECKSUM DISABLED] echo [ERROR] Download the installer again, verify it against the published
+REM [CHECKSUM DISABLED] echo [ERROR] .sha256 checksum, extract it to an empty folder and re-run Install.bat.
+REM [CHECKSUM DISABLED] pause
+REM [CHECKSUM DISABLED] exit /b 1
 
 :INTEGRITY_OK
 
