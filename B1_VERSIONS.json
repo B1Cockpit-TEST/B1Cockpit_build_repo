@@ -1,0 +1,23 @@
+{
+  "Version": "2026-12-10T10:05:37.580Z",
+  "B1Versions": [
+    {
+      "VERSION_ID": "id-1796792832427-68",
+      "TECH_CODE": 1000210,
+      "FP_NAME": "TEST-2",
+      "LAUNCH_DATE": "2026-12-09"
+    },
+    {
+      "VERSION_ID": "id-1796884456917-39",
+      "TECH_CODE": 34242,
+      "FP_NAME": "Test-1",
+      "LAUNCH_DATE": "2026-12-09"
+    },
+    {
+      "VERSION_ID": "id-1796884457058-42",
+      "TECH_CODE": 2424242,
+      "FP_NAME": "Test-3",
+      "LAUNCH_DATE": "2026-12-08"
+    }
+  ]
+}
